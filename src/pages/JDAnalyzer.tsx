@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/Card'
 import { extractSkills } from '../utils/skillExtractor'
 import { generateChecklist, generatePlan, generateQuestions } from '../utils/analysisEngine'
 import { calculateReadinessScore } from '../utils/readinessCalculator'
+import { generateCompanyIntel, generateRoundMapping } from '../utils/companyIntel'
 import { saveAnalysis } from '../services/storageService'
 import type { AnalysisResult, SkillConfidenceMap } from '../types/analysis'
 import { Briefcase, Building2, FileText, Sparkles } from 'lucide-react'
@@ -34,6 +35,10 @@ export function JDAnalyzer() {
         skillConfidenceMap[skill] = 'practice'
       })
 
+      // Generate company intel and round mapping
+      const companyIntel = generateCompanyIntel(company || 'Unknown Company')
+      const roundMapping = generateRoundMapping(companyIntel, extractedSkills)
+
       const result: AnalysisResult = {
         id: crypto.randomUUID(),
         createdAt: new Date().toISOString(),
@@ -43,6 +48,8 @@ export function JDAnalyzer() {
         extractedSkills,
         readinessScore: baseReadinessScore,
         skillConfidenceMap,
+        companyIntel,
+        roundMapping,
         checklist,
         plan,
         questions,
