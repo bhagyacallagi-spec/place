@@ -6,6 +6,9 @@ import { Practice } from './pages/Practice'
 import { Assessments } from './pages/Assessments'
 import { Resources } from './pages/Resources'
 import { Profile } from './pages/Profile'
+import { JDAnalyzer } from './pages/JDAnalyzer'
+import { Results } from './pages/Results'
+import { HistoryPage } from './pages/History'
 
 export const router = createBrowserRouter([
   {
@@ -35,6 +38,18 @@ export const router = createBrowserRouter([
       {
         path: 'profile',
         element: <Profile />,
+      },
+      {
+        path: 'analyzer',
+        element: <JDAnalyzer />,
+      },
+      {
+        path: 'results',
+        element: <Results />,
+      },
+      {
+        path: 'history',
+        element: <HistoryPage />,
       },
     ],
   },
