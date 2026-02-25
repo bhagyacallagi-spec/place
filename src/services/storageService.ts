@@ -4,8 +4,24 @@ const STORAGE_KEY = 'placement_readiness_history'
 
 export function saveAnalysis(result: AnalysisResult): void {
   const history = getHistory()
-  history.unshift(result)
+  // Check if entry already exists (update case)
+  const existingIndex = history.findIndex((item) => item.id === result.id)
+  if (existingIndex >= 0) {
+    history[existingIndex] = result
+  } else {
+    history.unshift(result)
+  }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(history))
+}
+
+export function updateAnalysis(id: string, updates: Partial<AnalysisResult>): AnalysisResult | null {
+  const history = getHistory()
+  const index = history.findIndex((item) => item.id === id)
+  if (index === -1) return null
+  
+  history[index] = { ...history[index], ...updates }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(history))
+  return history[index]
 }
 
 export function getHistory(): AnalysisResult[] {

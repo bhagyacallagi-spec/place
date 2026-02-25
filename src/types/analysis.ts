@@ -25,6 +25,12 @@ export interface DayPlan {
   tasks: string[]
 }
 
+export type SkillConfidence = 'know' | 'practice'
+
+export interface SkillConfidenceMap {
+  [skill: string]: SkillConfidence
+}
+
 export interface AnalysisResult {
   id: string
   createdAt: string
@@ -33,6 +39,7 @@ export interface AnalysisResult {
   jdText: string
   extractedSkills: ExtractedSkills
   readinessScore: number
+  skillConfidenceMap: SkillConfidenceMap
   checklist: RoundChecklist[]
   plan: DayPlan[]
   questions: string[]

@@ -5,7 +5,7 @@ import { extractSkills } from '../utils/skillExtractor'
 import { generateChecklist, generatePlan, generateQuestions } from '../utils/analysisEngine'
 import { calculateReadinessScore } from '../utils/readinessCalculator'
 import { saveAnalysis } from '../services/storageService'
-import type { AnalysisResult } from '../types/analysis'
+import type { AnalysisResult, SkillConfidenceMap } from '../types/analysis'
 import { Briefcase, Building2, FileText, Sparkles } from 'lucide-react'
 
 export function JDAnalyzer() {
@@ -23,10 +23,16 @@ export function JDAnalyzer() {
     // Simulate brief processing
     setTimeout(() => {
       const extractedSkills = extractSkills(jdText)
-      const readinessScore = calculateReadinessScore(extractedSkills, company, role, jdText)
+      const baseReadinessScore = calculateReadinessScore(extractedSkills, company, role, jdText)
       const checklist = generateChecklist(extractedSkills)
       const plan = generatePlan(extractedSkills)
       const questions = generateQuestions(extractedSkills)
+
+      // Initialize skill confidence map with all skills set to 'practice'
+      const skillConfidenceMap: SkillConfidenceMap = {}
+      Object.values(extractedSkills).flat().forEach((skill) => {
+        skillConfidenceMap[skill] = 'practice'
+      })
 
       const result: AnalysisResult = {
         id: crypto.randomUUID(),
@@ -35,7 +41,8 @@ export function JDAnalyzer() {
         role: role || 'Unknown Role',
         jdText,
         extractedSkills,
-        readinessScore,
+        readinessScore: baseReadinessScore,
+        skillConfidenceMap,
         checklist,
         plan,
         questions,

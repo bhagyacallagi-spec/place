@@ -1,7 +1,8 @@
+import { useState, useEffect, useCallback } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Card, CardContent, CardHeader, CardTitle } from '../components/Card'
-import { getAnalysisById } from '../services/storageService'
-import type { AnalysisResult, ExtractedSkills } from '../types/analysis'
+import { getAnalysisById, updateAnalysis } from '../services/storageService'
+import type { AnalysisResult, ExtractedSkills, SkillConfidenceMap, SkillConfidence } from '../types/analysis'
 import {
   Target,
   CheckCircle,
@@ -15,38 +16,178 @@ import {
   Beaker,
   Cpu,
   CheckSquare,
+  Copy,
+  Download,
+  Check,
+  ArrowRight,
+  AlertCircle,
 } from 'lucide-react'
 
 export function Results() {
   const location = useLocation()
   const navigate = useNavigate()
-  const result: AnalysisResult | undefined = location.state?.result
+  const [analysis, setAnalysis] = useState<AnalysisResult | null>(null)
+  const [liveScore, setLiveScore] = useState<number>(0)
+  const [copiedSection, setCopiedSection] = useState<string | null>(null)
 
-  // If no result in state, check if we have an ID in query params
-  const params = new URLSearchParams(location.search)
-  const historyId = params.get('id')
-  const historyResult = historyId ? getAnalysisById(historyId) : null
+  // Load analysis data
+  useEffect(() => {
+    const result: AnalysisResult | undefined = location.state?.result
+    const params = new URLSearchParams(location.search)
+    const historyId = params.get('id')
+    const historyResult = historyId ? getAnalysisById(historyId) : null
 
-  const analysis = result || historyResult
+    const loadedAnalysis = result || historyResult
+    if (loadedAnalysis) {
+      setAnalysis(loadedAnalysis)
+      setLiveScore(loadedAnalysis.readinessScore)
+    }
+  }, [location])
 
-  if (!analysis) {
-    return (
-      <div className="p-6 lg:p-8">
-        <div className="max-w-2xl mx-auto text-center">
-          <h1 className="text-2xl font-bold text-gray-900 mb-4">No Analysis Found</h1>
-          <p className="text-gray-600 mb-6">Please analyze a job description first.</p>
-          <button
-            onClick={() => navigate('/analyzer')}
-            className="bg-primary text-white px-6 py-2 rounded-lg hover:bg-primary-600"
-          >
-            Go to Analyzer
-          </button>
-        </div>
-      </div>
-    )
+  // Calculate live score based on skill confidence
+  const calculateLiveScore = useCallback((baseScore: number, confidenceMap: SkillConfidenceMap): number => {
+    let adjustment = 0
+    Object.values(confidenceMap).forEach((confidence) => {
+      if (confidence === 'know') {
+        adjustment += 2
+      } else {
+        adjustment -= 2
+      }
+    })
+    return Math.max(0, Math.min(100, baseScore + adjustment))
+  }, [])
+
+  // Toggle skill confidence
+  const toggleSkillConfidence = (skill: string) => {
+    if (!analysis) return
+
+    const currentConfidence = analysis.skillConfidenceMap[skill] || 'practice'
+    const newConfidence: SkillConfidence = currentConfidence === 'know' ? 'practice' : 'know'
+
+    const updatedConfidenceMap: SkillConfidenceMap = {
+      ...analysis.skillConfidenceMap,
+      [skill]: newConfidence,
+    }
+
+    const newLiveScore = calculateLiveScore(analysis.readinessScore, updatedConfidenceMap)
+
+    const updatedAnalysis: AnalysisResult = {
+      ...analysis,
+      skillConfidenceMap: updatedConfidenceMap,
+    }
+
+    setAnalysis(updatedAnalysis)
+    setLiveScore(newLiveScore)
+
+    // Persist to localStorage
+    updateAnalysis(analysis.id, {
+      skillConfidenceMap: updatedConfidenceMap,
+    })
   }
 
-  const { extractedSkills, readinessScore, checklist, plan, questions, company, role, createdAt } = analysis
+  // Copy text to clipboard
+  const copyToClipboard = async (text: string, section: string) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedSection(section)
+      setTimeout(() => setCopiedSection(null), 2000)
+    } catch (err) {
+      console.error('Failed to copy:', err)
+    }
+  }
+
+  // Format plan for copying
+  const formatPlanForCopy = (plan: AnalysisResult['plan']): string => {
+    return plan
+      .map(
+        (day) =>
+          `Day ${day.day}: ${day.title}\n${day.tasks.map((task) => `  • ${task}`).join('\n')}`
+      )
+      .join('\n\n')
+  }
+
+  // Format checklist for copying
+  const formatChecklistForCopy = (checklist: AnalysisResult['checklist']): string => {
+    return checklist
+      .map(
+        (round) =>
+          `Round ${round.round}: ${round.title}\n${round.items.map((item) => `  • ${item.text}`).join('\n')}`
+      )
+      .join('\n\n')
+  }
+
+  // Format questions for copying
+  const formatQuestionsForCopy = (questions: string[]): string => {
+    return questions.map((q, i) => `${i + 1}. ${q}`).join('\n')
+  }
+
+  // Generate full TXT content
+  const generateTXTContent = (analysis: AnalysisResult): string => {
+    const { company, role, createdAt, extractedSkills, readinessScore, checklist, plan, questions } = analysis
+
+    const allSkills = Object.values(extractedSkills).flat()
+    const weakSkills = allSkills.filter((skill) => analysis.skillConfidenceMap[skill] === 'practice')
+    const strongSkills = allSkills.filter((skill) => analysis.skillConfidenceMap[skill] === 'know')
+
+    return `PLACEMENT READINESS ANALYSIS
+=============================
+
+Company: ${company}
+Role: ${role}
+Analyzed: ${new Date(createdAt).toLocaleDateString()}
+Readiness Score: ${liveScore}/100 (Base: ${readinessScore})
+
+SKILLS ASSESSMENT
+-----------------
+Strong Skills (${strongSkills.length}):
+${strongSkills.map((s) => `  ✓ ${s}`).join('\n') || '  None marked yet'}
+
+Skills Needing Practice (${weakSkills.length}):
+${weakSkills.map((s) => `  ○ ${s}`).join('\n') || '  None marked yet'}
+
+ROUND-WISE PREPARATION CHECKLIST
+--------------------------------
+${formatChecklistForCopy(checklist)}
+
+7-DAY PREPARATION PLAN
+----------------------
+${formatPlanForCopy(plan)}
+
+LIKELY INTERVIEW QUESTIONS
+--------------------------
+${formatQuestionsForCopy(questions)}
+
+NEXT ACTION
+-----------
+Focus on: ${weakSkills.slice(0, 3).join(', ') || 'Review all skills'}
+Recommendation: Start Day 1 of your preparation plan now.
+
+Generated by Placement Readiness Platform
+`
+  }
+
+  // Download as TXT
+  const downloadTXT = () => {
+    if (!analysis) return
+
+    const content = generateTXTContent(analysis)
+    const blob = new Blob([content], { type: 'text/plain' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${analysis.company.replace(/\s+/g, '_')}_${analysis.role.replace(/\s+/g, '_')}_Analysis.txt`
+    document.body.appendChild(a)
+    a.click()
+    document.body.removeChild(a)
+    URL.revokeObjectURL(url)
+  }
+
+  // Get weak skills for Action Next box
+  const getWeakSkills = (): string[] => {
+    if (!analysis) return []
+    const allSkills = Object.values(analysis.extractedSkills).flat()
+    return allSkills.filter((skill) => analysis.skillConfidenceMap[skill] === 'practice')
+  }
 
   const getCategoryIcon = (category: keyof ExtractedSkills) => {
     switch (category) {
@@ -79,6 +220,26 @@ export function Results() {
     return labels[category] || category
   }
 
+  if (!analysis) {
+    return (
+      <div className="p-6 lg:p-8">
+        <div className="max-w-2xl mx-auto text-center">
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">No Analysis Found</h1>
+          <p className="text-gray-600 mb-6">Please analyze a job description first.</p>
+          <button
+            onClick={() => navigate('/analyzer')}
+            className="bg-primary text-white px-6 py-2 rounded-lg hover:bg-primary-600"
+          >
+            Go to Analyzer
+          </button>
+        </div>
+      </div>
+    )
+  }
+
+  const { extractedSkills, checklist, plan, questions, company, role, createdAt, skillConfidenceMap } = analysis
+  const weakSkills = getWeakSkills()
+
   return (
     <div className="p-6 lg:p-8">
       {/* Header */}
@@ -104,19 +265,23 @@ export function Results() {
             <Target className="w-8 h-8 text-primary" />
             <div>
               <p className="text-sm text-gray-600">Readiness Score</p>
-              <p className="text-2xl font-bold text-primary">{readinessScore}/100</p>
+              <p className="text-2xl font-bold text-primary">{liveScore}/100</p>
+              <p className="text-xs text-gray-500">Base: {analysis.readinessScore}</p>
             </div>
           </div>
         </div>
       </div>
 
       <div className="space-y-6">
-        {/* Extracted Skills */}
+        {/* Extracted Skills with Toggles */}
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Code className="w-5 h-5 text-primary" />
               Key Skills Extracted
+              <span className="text-sm font-normal text-gray-500 ml-2">
+                (Toggle your confidence level)
+              </span>
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -131,21 +296,101 @@ export function Results() {
                       {getCategoryLabel(category)}
                     </div>
                     <div className="flex flex-wrap gap-2">
-                      {skills.map((skill) => (
-                        <span
-                          key={skill}
-                          className="px-2 py-1 bg-white border border-gray-200 rounded-md text-sm text-gray-700"
-                        >
-                          {skill}
-                        </span>
-                      ))}
+                      {skills.map((skill) => {
+                        const confidence = skillConfidenceMap[skill] || 'practice'
+                        const isKnown = confidence === 'know'
+                        return (
+                          <button
+                            key={skill}
+                            onClick={() => toggleSkillConfidence(skill)}
+                            className={`px-3 py-1.5 rounded-md text-sm font-medium transition-all duration-200 flex items-center gap-1.5 ${
+                              isKnown
+                                ? 'bg-green-100 text-green-700 border border-green-300 hover:bg-green-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200 hover:bg-amber-100'
+                            }`}
+                            title={isKnown ? 'Click to mark as "Need practice"' : 'Click to mark as "I know this"'}
+                          >
+                            {isKnown ? (
+                              <CheckCircle className="w-3.5 h-3.5" />
+                            ) : (
+                              <AlertCircle className="w-3.5 h-3.5" />
+                            )}
+                            {skill}
+                          </button>
+                        )
+                      })}
                     </div>
                   </div>
                 )
               })}
             </div>
+            <p className="text-xs text-gray-500 mt-4 flex items-center gap-1">
+              <span className="inline-block w-2 h-2 rounded-full bg-green-500"></span>
+              Green = I know this (+2 points)
+              <span className="inline-block w-2 h-2 rounded-full bg-amber-500 ml-3"></span>
+              Amber = Need practice (-2 points)
+            </p>
           </CardContent>
         </Card>
+
+        {/* Export Tools */}
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={() => copyToClipboard(formatPlanForCopy(plan), 'plan')}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors"
+          >
+            {copiedSection === 'plan' ? (
+              <>
+                <Check className="w-4 h-4 text-green-600" />
+                Copied!
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                Copy 7-day plan
+              </>
+            )}
+          </button>
+          <button
+            onClick={() => copyToClipboard(formatChecklistForCopy(checklist), 'checklist')}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors"
+          >
+            {copiedSection === 'checklist' ? (
+              <>
+                <Check className="w-4 h-4 text-green-600" />
+                Copied!
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                Copy round checklist
+              </>
+            )}
+          </button>
+          <button
+            onClick={() => copyToClipboard(formatQuestionsForCopy(questions), 'questions')}
+            className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-300 transition-colors"
+          >
+            {copiedSection === 'questions' ? (
+              <>
+                <Check className="w-4 h-4 text-green-600" />
+                Copied!
+              </>
+            ) : (
+              <>
+                <Copy className="w-4 h-4" />
+                Copy 10 questions
+              </>
+            )}
+          </button>
+          <button
+            onClick={downloadTXT}
+            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-lg text-sm font-medium hover:bg-primary-600 transition-colors ml-auto"
+          >
+            <Download className="w-4 h-4" />
+            Download as TXT
+          </button>
+        </div>
 
         {/* Round-wise Checklist */}
         <Card>
@@ -227,6 +472,50 @@ export function Results() {
                 </li>
               ))}
             </ol>
+          </CardContent>
+        </Card>
+
+        {/* Action Next Box */}
+        <Card className="bg-gradient-to-r from-indigo-50 to-purple-50 border-indigo-100">
+          <CardContent className="p-6">
+            <div className="flex flex-col md:flex-row md:items-center gap-6">
+              <div className="flex-1">
+                <h3 className="text-lg font-semibold text-gray-900 mb-2 flex items-center gap-2">
+                  <Target className="w-5 h-5 text-primary" />
+                  Action Next
+                </h3>
+                {weakSkills.length > 0 ? (
+                  <>
+                    <p className="text-gray-600 mb-2">
+                      <span className="font-medium">Top skills to focus on:</span>{' '}
+                      <span className="text-amber-700 bg-amber-100 px-2 py-0.5 rounded">
+                        {weakSkills.slice(0, 3).join(', ')}
+                      </span>
+                      {weakSkills.length > 3 && (
+                        <span className="text-gray-500 text-sm"> +{weakSkills.length - 3} more</span>
+                      )}
+                    </p>
+                    <p className="text-gray-600">
+                      Start your Day 1 preparation plan now to build confidence in these areas.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-gray-600">
+                    Great job! You've marked all skills as known. Review your checklist and practice with the interview questions.
+                  </p>
+                )}
+              </div>
+              <button
+                onClick={() => {
+                  const planSection = document.querySelector('[data-section="plan"]')
+                  planSection?.scrollIntoView({ behavior: 'smooth' })
+                }}
+                className="flex items-center gap-2 px-6 py-3 bg-primary text-white rounded-lg font-medium hover:bg-primary-600 transition-colors whitespace-nowrap"
+              >
+                Start Day 1 Plan
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </CardContent>
         </Card>
       </div>
